@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { Flag, Plus, Save, Trash2 } from "lucide-react";
+import { Flag, KeyRound, Plus, Save, Trash2 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -58,6 +58,15 @@ export function AcademicSettingsTab({
   const [disclaimerInput, setDisclaimerInput] = React.useState(disclaimerText);
   const [feedback, setFeedback] = React.useState<string | null>(null);
 
+  const [currentPassword, setCurrentPassword] = React.useState("");
+  const [newAdminEmail, setNewAdminEmail] = React.useState("");
+  const [newAdminPassword, setNewAdminPassword] = React.useState("");
+  const [accountMsg, setAccountMsg] = React.useState<{
+    type: "success" | "error";
+    text: string;
+  } | null>(null);
+  const [accountSaving, setAccountSaving] = React.useState(false);
+
   React.useEffect(() => {
     setTeachersText(teacherNames.join(", "));
     setYearsText(examYears.join(", "));
@@ -90,6 +99,42 @@ export function AcademicSettingsTab({
       method: "DELETE",
     });
     if (res.ok) onRefresh();
+  };
+
+  const handleAccountUpdate = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setAccountMsg(null);
+    setAccountSaving(true);
+    try {
+      const res = await fetch("/api/admin/account", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          currentPassword,
+          newEmail: newAdminEmail.trim() || undefined,
+          newPassword: newAdminPassword.trim() || undefined,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setAccountMsg({
+          type: "error",
+          text: data.error || "Unable to update admin credentials.",
+        });
+      } else {
+        setAccountMsg({
+          type: "success",
+          text: data.message || "Admin credentials updated.",
+        });
+        setCurrentPassword("");
+        setNewAdminPassword("");
+        onRefresh();
+      }
+    } catch {
+      setAccountMsg({ type: "error", text: "Network error." });
+    } finally {
+      setAccountSaving(false);
+    }
   };
 
   return (
@@ -357,6 +402,78 @@ export function AcademicSettingsTab({
           </Button>
         </div>
       </div>
+
+      {/* Admin Account Credentials Update */}
+      <form
+        onSubmit={handleAccountUpdate}
+        className="rounded-2xl border border-slate-200 bg-white p-6 shadow-xs dark:border-slate-800 dark:bg-[#0c1b30]"
+      >
+        <div className="flex items-center gap-2">
+          <KeyRound className="h-4 w-4 text-blue-600 dark:text-blue-400" />
+          <h3 className="text-base font-bold text-slate-900 dark:text-white">
+            Change Admin Email or Password
+          </h3>
+        </div>
+        <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+          Update the administrator login email or password securely.
+        </p>
+        <div className="mt-4 grid grid-cols-1 gap-3.5 sm:grid-cols-3">
+          <div>
+            <label className="mb-1 block text-xs font-semibold">
+              Current Password *
+            </label>
+            <Input
+              type="password"
+              required
+              value={currentPassword}
+              onChange={(e) => setCurrentPassword(e.target.value)}
+              placeholder="Current password"
+            />
+          </div>
+          <div>
+            <label className="mb-1 block text-xs font-semibold">
+              New Admin Email (Optional)
+            </label>
+            <Input
+              type="email"
+              value={newAdminEmail}
+              onChange={(e) => setNewAdminEmail(e.target.value)}
+              placeholder="nitin@noteved.in"
+            />
+          </div>
+          <div>
+            <label className="mb-1 block text-xs font-semibold">
+              New Password (Optional, min 8 chars)
+            </label>
+            <Input
+              type="password"
+              value={newAdminPassword}
+              onChange={(e) => setNewAdminPassword(e.target.value)}
+              placeholder="New strong password"
+            />
+          </div>
+        </div>
+        {accountMsg && (
+          <p
+            className={`mt-3 text-xs font-medium ${
+              accountMsg.type === "success"
+                ? "text-emerald-700 dark:text-emerald-300"
+                : "text-rose-700 dark:text-rose-300"
+            }`}
+          >
+            {accountMsg.text}
+          </p>
+        )}
+        <Button
+          type="submit"
+          size="sm"
+          className="mt-4"
+          disabled={accountSaving}
+        >
+          <Save className="h-4 w-4" />
+          {accountSaving ? "Updating..." : "Update Admin Login"}
+        </Button>
+      </form>
 
       {/* Content Reports from Students */}
       <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-xs dark:border-slate-800 dark:bg-[#0c1b30]">
