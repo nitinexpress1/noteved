@@ -5,6 +5,7 @@
   "description": "NoteVed — Everything You Need to Prepare. Academic study notes and exam preparation platform created by Nitin Pal.",
   "scripts": {
     "postinstall": "node scripts/copy-pdf-worker.mjs",
+    "add-admin": "node scripts/create-admin.mjs",
     "dev": "next dev",
     "build": "next build",
     "start": "next start",

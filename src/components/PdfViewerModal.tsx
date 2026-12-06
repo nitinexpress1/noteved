@@ -71,6 +71,7 @@ export function PdfViewerModal({ viewer, onClose }: PdfViewerModalProps) {
     if (!viewer?.open || !viewer.previewUrl) return;
 
     let cancelled = false;
+    let activeLoadingTask: { destroy?: () => Promise<void> } | null = null;
     setLoading(true);
     setError(null);
     setPageNumber(1);
@@ -85,7 +86,11 @@ export function PdfViewerModal({ viewer, onClose }: PdfViewerModalProps) {
         const loadingTask = pdfjs.getDocument({
           url: viewer.previewUrl,
           withCredentials: false,
+          cMapUrl: "/pdfjs/cmaps/",
+          cMapPacked: true,
+          standardFontDataUrl: "/pdfjs/standard_fonts/",
         });
+        activeLoadingTask = loadingTask;
         const doc = await loadingTask.promise;
         if (cancelled) {
           await doc.destroy();
@@ -107,6 +112,9 @@ export function PdfViewerModal({ viewer, onClose }: PdfViewerModalProps) {
 
     return () => {
       cancelled = true;
+      if (activeLoadingTask?.destroy) {
+        activeLoadingTask.destroy().catch(() => {});
+      }
       const doc = pdfDocRef.current as { destroy?: () => Promise<void> } | null;
       if (doc?.destroy) {
         doc.destroy().catch(() => {});

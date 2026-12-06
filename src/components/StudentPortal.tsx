@@ -110,10 +110,21 @@ export function StudentPortal({
 
   const [resources, setResources] =
     React.useState<ResourceItem[]>(initialResources);
+  const [recentResources, setRecentResources] =
+    React.useState<ResourceItem[]>(initialRecent);
   const [questions, setQuestions] =
     React.useState<ImportantQuestionItem[]>(initialQuestions);
   const [loading, setLoading] = React.useState(false);
   const [viewer, setViewer] = React.useState<PdfViewerState | null>(null);
+  const materialsSectionRef = React.useRef<HTMLElement | null>(null);
+
+  const subjectCounts = React.useMemo(() => {
+    const map: Record<string, number> = {};
+    for (const r of resources) {
+      map[r.subjectCode] = (map[r.subjectCode] || 0) + 1;
+    }
+    return map;
+  }, [resources]);
 
   const filteredSubjects = React.useMemo(
     () =>
@@ -156,16 +167,8 @@ export function StudentPortal({
     }
   }, [sharedResourceId, initialResources, initialRecent]);
 
-  // Debounced fetch whenever filters or search query change
-  const isFirstRender = React.useRef(true);
-  React.useEffect(() => {
-    if (isFirstRender.current) {
-      isFirstRender.current = false;
-      return;
-    }
-
-    const controller = new AbortController();
-    const timer = setTimeout(async () => {
+  const fetchFiltered = React.useCallback(
+    async (signal?: AbortSignal) => {
       setLoading(true);
       try {
         const params = new URLSearchParams();
@@ -189,12 +192,18 @@ export function StudentPortal({
           qParams.set("subjectCode", selectedSubjectCode);
         if (searchQuery.trim()) qParams.set("q", searchQuery.trim());
 
-        const [resResp, qResp] = await Promise.all([
+        const [resResp, qResp, recentResp] = await Promise.all([
           fetch(`/api/resources?${params.toString()}`, {
-            signal: controller.signal,
+            signal,
+            cache: "no-store",
           }),
           fetch(`/api/important-questions?${qParams.toString()}`, {
-            signal: controller.signal,
+            signal,
+            cache: "no-store",
+          }),
+          fetch(`/api/resources?recent=true&limit=6`, {
+            signal,
+            cache: "no-store",
           }),
         ]);
 
@@ -206,6 +215,10 @@ export function StudentPortal({
           const qData = await qResp.json();
           setQuestions(qData.questions || []);
         }
+        if (recentResp.ok) {
+          const rData = await recentResp.json();
+          setRecentResources(rData.resources || []);
+        }
       } catch (err) {
         if ((err as Error).name !== "AbortError") {
           console.error("Filter fetch error:", err);
@@ -213,22 +226,52 @@ export function StudentPortal({
       } finally {
         setLoading(false);
       }
+    },
+    [
+      university,
+      course,
+      semester,
+      selectedSubjectCode,
+      selectedCategory,
+      selectedTeacher,
+      selectedYear,
+      searchQuery,
+    ]
+  );
+
+  // Debounced fetch whenever filters or search query change
+  const isFirstRender = React.useRef(true);
+  React.useEffect(() => {
+    if (isFirstRender.current) {
+      isFirstRender.current = false;
+      return;
+    }
+
+    const controller = new AbortController();
+    const timer = setTimeout(() => {
+      fetchFiltered(controller.signal);
     }, 220);
 
     return () => {
       clearTimeout(timer);
       controller.abort();
     };
-  }, [
-    university,
-    course,
-    semester,
-    selectedSubjectCode,
-    selectedCategory,
-    selectedTeacher,
-    selectedYear,
-    searchQuery,
-  ]);
+  }, [fetchFiltered]);
+
+  // Auto-refresh when returning to this browser tab (e.g. after uploading in /admin)
+  React.useEffect(() => {
+    const onFocusOrVisible = () => {
+      if (document.visibilityState === "visible") {
+        fetchFiltered();
+      }
+    };
+    window.addEventListener("focus", onFocusOrVisible);
+    document.addEventListener("visibilitychange", onFocusOrVisible);
+    return () => {
+      window.removeEventListener("focus", onFocusOrVisible);
+      document.removeEventListener("visibilitychange", onFocusOrVisible);
+    };
+  }, [fetchFiltered]);
 
   const hasActiveFilters =
     selectedSubjectCode !== "ALL" ||
@@ -457,13 +500,23 @@ export function StudentPortal({
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
                 {filteredSubjects.map((sub) => {
                   const isActive = selectedSubjectCode === sub.code;
+                  const count = subjectCounts[sub.code] || 0;
                   return (
                     <button
                       key={sub.code}
                       type="button"
-                      onClick={() =>
-                        setSelectedSubjectCode(isActive ? "ALL" : sub.code)
-                      }
+                      onClick={() => {
+                        const next = isActive ? "ALL" : sub.code;
+                        setSelectedSubjectCode(next);
+                        if (next !== "ALL") {
+                          setTimeout(() => {
+                            materialsSectionRef.current?.scrollIntoView({
+                              behavior: "smooth",
+                              block: "start",
+                            });
+                          }, 80);
+                        }
+                      }}
                       className={`group flex items-start gap-3 rounded-2xl border p-4 text-left transition-all duration-200 cursor-pointer ${
                         isActive
                           ? "border-blue-600 bg-[#0B192C] text-white shadow-md dark:border-blue-500 dark:bg-blue-600"
@@ -479,16 +532,29 @@ export function StudentPortal({
                       >
                         <BookOpen className="h-4 w-4" />
                       </span>
-                      <div className="min-w-0">
-                        <span
-                          className={`inline-block text-xs font-bold tracking-wide ${
-                            isActive
-                              ? "text-blue-200"
-                              : "text-blue-700 dark:text-blue-400"
-                          }`}
-                        >
-                          {sub.code}
-                        </span>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center justify-between gap-2">
+                          <span
+                            className={`inline-block text-xs font-bold tracking-wide ${
+                              isActive
+                                ? "text-blue-200"
+                                : "text-blue-700 dark:text-blue-400"
+                            }`}
+                          >
+                            {sub.code}
+                          </span>
+                          {count > 0 && (
+                            <span
+                              className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                                isActive
+                                  ? "bg-white/20 text-white"
+                                  : "bg-emerald-100 text-emerald-800 dark:bg-emerald-950/70 dark:text-emerald-300"
+                              }`}
+                            >
+                              {count} {count === 1 ? "PDF" : "PDFs"}
+                            </span>
+                          )}
+                        </div>
                         <p className="mt-0.5 line-clamp-2 text-sm font-semibold leading-snug">
                           {sub.name}
                         </p>
@@ -588,7 +654,11 @@ export function StudentPortal({
         </section>
 
         {/* Filtered Study Materials Grid */}
-        <section className="mx-auto max-w-7xl px-4 pt-8 sm:px-6 lg:px-8">
+        <section
+          id="available-materials"
+          ref={materialsSectionRef}
+          className="mx-auto max-w-7xl scroll-mt-20 px-4 pt-8 sm:px-6 lg:px-8"
+        >
           <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
             <div>
               <h2 className="text-xl font-bold text-slate-900 dark:text-white">
@@ -703,7 +773,7 @@ export function StudentPortal({
         </section>
 
         {/* Recently Uploaded Materials */}
-        {initialRecent.length > 0 && (
+        {recentResources.length > 0 && (
           <section className="mx-auto max-w-7xl px-4 pt-12 sm:px-6 lg:px-8">
             <div className="mb-4 flex items-center gap-2">
               <Clock className="h-5 w-5 text-blue-700 dark:text-blue-400" />
@@ -712,7 +782,7 @@ export function StudentPortal({
               </h2>
             </div>
             <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
-              {initialRecent.map((res) => (
+              {recentResources.map((res) => (
                 <ResourceCard
                   key={`recent-${res._id}`}
                   resource={res}

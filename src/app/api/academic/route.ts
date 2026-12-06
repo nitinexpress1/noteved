@@ -70,20 +70,23 @@ export async function GET() {
       .filter(Boolean)
       .sort((a, b) => b.localeCompare(a));
 
-    return NextResponse.json({
-      configured: true,
-      courses,
-      subjects,
-      teacherNames: mergedTeachers,
-      examYears: mergedYears,
-      settings: {
-        siteName: settings?.siteName || SITE_NAME,
-        tagline: settings?.tagline || SITE_TAGLINE,
-        creatorName: settings?.creatorName || CREATOR_NAME,
-        contactEmail: settings?.contactEmail || "contact@noteved.in",
-        disclaimerText: settings?.disclaimerText || DISCLAIMER_TEXT,
+    return NextResponse.json(
+      {
+        configured: true,
+        courses,
+        subjects,
+        teacherNames: mergedTeachers,
+        examYears: mergedYears,
+        settings: {
+          siteName: settings?.siteName || SITE_NAME,
+          tagline: settings?.tagline || SITE_TAGLINE,
+          creatorName: settings?.creatorName || CREATOR_NAME,
+          contactEmail: settings?.contactEmail || "contact@noteved.in",
+          disclaimerText: settings?.disclaimerText || DISCLAIMER_TEXT,
+        },
       },
-    });
+      { headers: { "Cache-Control": "no-store, max-age=0" } }
+    );
   } catch (error) {
     console.error("GET /api/academic error:", error);
     return NextResponse.json(

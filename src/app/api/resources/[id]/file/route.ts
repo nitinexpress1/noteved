@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import mongoose from "mongoose";
 import { connectDB, isMongoConfigured } from "@/lib/db";
 import { getAdminSession } from "@/lib/auth";
+import { openGridFSPdfStream } from "@/lib/gridfs";
 import { sanitizeFilename } from "@/lib/utils";
 import { Resource } from "@/models/Resource";
 import { ImportantQuestion } from "@/models/ImportantQuestion";
@@ -63,11 +64,6 @@ export async function GET(
       return NextResponse.json({ error: "PDF file not available." }, { status: 404 });
     }
 
-    const upstream = await fetch(targetUrl, { cache: "no-store" });
-    if (!upstream.ok || !upstream.body) {
-      return NextResponse.redirect(targetUrl);
-    }
-
     const filename = `${sanitizeFilename(title)}.pdf`;
     const headers = new Headers();
     headers.set("Content-Type", "application/pdf");
@@ -76,6 +72,22 @@ export async function GET(
       `${isDownload ? "attachment" : "inline"}; filename="${filename}"`
     );
     headers.set("Cache-Control", "public, max-age=300");
+
+    if (targetUrl.startsWith("gridfs://")) {
+      const gridStream = await openGridFSPdfStream(targetUrl);
+      if (!gridStream) {
+        return NextResponse.json({ error: "PDF file not found in storage." }, { status: 404 });
+      }
+      if (gridStream.bytes) {
+        headers.set("Content-Length", String(gridStream.bytes));
+      }
+      return new NextResponse(gridStream.stream, { status: 200, headers });
+    }
+
+    const upstream = await fetch(targetUrl, { cache: "no-store" });
+    if (!upstream.ok || !upstream.body) {
+      return NextResponse.redirect(targetUrl);
+    }
 
     return new NextResponse(upstream.body, {
       status: 200,

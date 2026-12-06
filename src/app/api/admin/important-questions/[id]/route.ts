@@ -3,6 +3,7 @@ import mongoose from "mongoose";
 import { requireAdminApi } from "@/lib/api-helpers";
 import { deletePdfFromCloudinary } from "@/lib/cloudinary";
 import { connectDB } from "@/lib/db";
+import { deletePdfFromGridFS } from "@/lib/gridfs";
 import { importantQuestionSchema } from "@/lib/validation";
 import { ImportantQuestion } from "@/models/ImportantQuestion";
 
@@ -66,7 +67,11 @@ export async function DELETE(
       return NextResponse.json({ error: "Question not found." }, { status: 404 });
     }
     if (existing.solutionCloudinaryPublicId) {
-      await deletePdfFromCloudinary(existing.solutionCloudinaryPublicId);
+      if (existing.solutionCloudinaryPublicId.startsWith("gridfs:")) {
+        await deletePdfFromGridFS(existing.solutionCloudinaryPublicId);
+      } else {
+        await deletePdfFromCloudinary(existing.solutionCloudinaryPublicId);
+      }
     }
     await ImportantQuestion.deleteOne({ _id: id });
     return NextResponse.json({ success: true });

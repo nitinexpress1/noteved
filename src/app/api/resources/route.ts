@@ -78,11 +78,14 @@ export async function GET(request: NextRequest) {
       .limit(limit)
       .lean();
 
-    return NextResponse.json({
-      resources,
-      total: resources.length,
-      configured: true,
-    });
+    return NextResponse.json(
+      {
+        resources,
+        total: resources.length,
+        configured: true,
+      },
+      { headers: { "Cache-Control": "no-store, max-age=0" } }
+    );
   } catch (error) {
     console.error("GET /api/resources error:", error);
     return NextResponse.json(

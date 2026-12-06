@@ -14,6 +14,31 @@ export const loginSchema = z.object({
   password: z.string().min(6, "Password must be at least 6 characters"),
 });
 
+const pdfLocationSchema = z
+  .string()
+  .trim()
+  .refine(
+    (v) =>
+      v.startsWith("https://") ||
+      v.startsWith("http://") ||
+      v.startsWith("gridfs://"),
+    "Valid PDF URL is required"
+  );
+
+const optionalPdfLocationSchema = z
+  .string()
+  .trim()
+  .refine(
+    (v) =>
+      v === "" ||
+      v.startsWith("https://") ||
+      v.startsWith("http://") ||
+      v.startsWith("gridfs://"),
+    "Valid PDF URL is required"
+  )
+  .optional()
+  .default("");
+
 export const resourceCreateSchema = z.object({
   title: z.string().trim().min(2, "Resource title is required").max(200),
   description: z.string().trim().max(2000).optional().default(""),
@@ -29,13 +54,13 @@ export const resourceCreateSchema = z.object({
   examYear: z.string().trim().max(20).optional().default(""),
   examSession: z.string().trim().max(60).optional().default(""),
   tags: z.array(z.string().trim().max(50)).max(20).optional().default([]),
-  pdfUrl: z.string().trim().url("Valid PDF URL is required"),
-  originalPdfUrl: z.string().trim().url().optional().or(z.literal("")).default(""),
+  pdfUrl: pdfLocationSchema,
+  originalPdfUrl: optionalPdfLocationSchema,
   cloudinaryPublicId: z.string().trim().max(300).optional().default(""),
   originalCloudinaryPublicId: z.string().trim().max(300).optional().default(""),
   fileSize: z.coerce.number().int().nonnegative().optional().default(0),
-  solutionPdfUrl: z.string().trim().url().optional().or(z.literal("")).default(""),
-  solutionOriginalPdfUrl: z.string().trim().url().optional().or(z.literal("")).default(""),
+  solutionPdfUrl: optionalPdfLocationSchema,
+  solutionOriginalPdfUrl: optionalPdfLocationSchema,
   solutionCloudinaryPublicId: z.string().trim().max(300).optional().default(""),
   solutionOriginalCloudinaryPublicId: z.string().trim().max(300).optional().default(""),
   solutionFileSize: z.coerce.number().int().nonnegative().optional().default(0),
@@ -60,8 +85,8 @@ export const importantQuestionSchema = z.object({
   repetitions: z.coerce.number().int().min(1).max(50).default(1),
   priority: z.enum(PRIORITY_LEVELS).default("Important"),
   detailedAnswer: z.string().trim().max(15000).optional().default(""),
-  solutionPdfUrl: z.string().trim().url().optional().or(z.literal("")).default(""),
-  solutionOriginalPdfUrl: z.string().trim().url().optional().or(z.literal("")).default(""),
+  solutionPdfUrl: optionalPdfLocationSchema,
+  solutionOriginalPdfUrl: optionalPdfLocationSchema,
   solutionCloudinaryPublicId: z.string().trim().max(300).optional().default(""),
   isWatermarked: z.boolean().default(true),
   verifiedSource: z.string().trim().max(300).optional().default(""),

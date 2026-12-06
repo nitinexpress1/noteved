@@ -123,8 +123,13 @@ export async function uploadAdminPdf(
     throw new Error(validation.error || `${file.name}: Invalid PDF file.`);
   }
 
-  // Server-side watermark + upload for <= 4 MB files
-  if (file.size <= SERVER_UPLOAD_LIMIT_BYTES) {
+  // Upload via /api/admin/upload (handles up to 25 MB locally and <= 4 MB on Vercel, with GridFS fallback)
+  const isLocalhost =
+    typeof window !== "undefined" &&
+    (window.location.hostname === "localhost" ||
+      window.location.hostname === "127.0.0.1");
+
+  if (isLocalhost || file.size <= SERVER_UPLOAD_LIMIT_BYTES) {
     const formData = new FormData();
     formData.append("file", file);
     formData.append("watermark", String(options.watermark));

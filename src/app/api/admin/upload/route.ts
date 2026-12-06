@@ -9,18 +9,104 @@ import {
   SERVER_UPLOAD_LIMIT_BYTES,
   WATERMARK_TEXT,
 } from "@/lib/constants";
+import { isMongoConfigured } from "@/lib/db";
+import { uploadPdfBufferToGridFS } from "@/lib/gridfs";
 import { applyNoteVedWatermark, validatePdfBytes } from "@/lib/pdf-watermark";
 import { sanitizeFilename } from "@/lib/utils";
+
+async function storePdfPair(opts: {
+  publicBuffer: Buffer;
+  originalBuffer: Buffer;
+  baseSlug: string;
+  folder: string;
+  shouldWatermark: boolean;
+}) {
+  const { publicBuffer, originalBuffer, baseSlug, folder, shouldWatermark } = opts;
+
+  // Prefer Cloudinary when configured and permitted
+  if (isCloudinaryConfigured()) {
+    try {
+      if (shouldWatermark) {
+        const [wmUp, origUp] = await Promise.all([
+          uploadPdfBufferToCloudinary(publicBuffer, folder, `${baseSlug}_watermarked`),
+          uploadPdfBufferToCloudinary(originalBuffer, `${folder}/originals`, `${baseSlug}_original`),
+        ]);
+        return {
+          pdfUrl: wmUp.url,
+          cloudinaryPublicId: wmUp.publicId,
+          originalPdfUrl: origUp.url,
+          originalCloudinaryPublicId: origUp.publicId,
+          fileSize: wmUp.bytes,
+          isWatermarked: true,
+          storage: "cloudinary",
+        };
+      }
+
+      const single = await uploadPdfBufferToCloudinary(originalBuffer, folder, baseSlug);
+      return {
+        pdfUrl: single.url,
+        cloudinaryPublicId: single.publicId,
+        originalPdfUrl: single.url,
+        originalCloudinaryPublicId: single.publicId,
+        fileSize: single.bytes,
+        isWatermarked: false,
+        storage: "cloudinary",
+      };
+    } catch (cloudErr) {
+      const code = (cloudErr as { http_code?: number })?.http_code;
+      // If Cloudinary blocks upload (e.g. 403) and MongoDB is available, store persistently in MongoDB GridFS
+      if (!isMongoConfigured() || (code && code !== 403 && code !== 401)) {
+        throw cloudErr;
+      }
+      console.warn(
+        "Cloudinary upload unavailable (HTTP " + (code || "err") + "); falling back to MongoDB GridFS."
+      );
+    }
+  }
+
+  if (!isMongoConfigured()) {
+    throw new Error(
+      "Neither Cloudinary nor MongoDB storage is configured."
+    );
+  }
+
+  if (shouldWatermark) {
+    const [wmGrid, origGrid] = await Promise.all([
+      uploadPdfBufferToGridFS(publicBuffer, `${baseSlug}_watermarked.pdf`),
+      uploadPdfBufferToGridFS(originalBuffer, `${baseSlug}_original.pdf`),
+    ]);
+    return {
+      pdfUrl: wmGrid.url,
+      cloudinaryPublicId: wmGrid.publicId,
+      originalPdfUrl: origGrid.url,
+      originalCloudinaryPublicId: origGrid.publicId,
+      fileSize: wmGrid.bytes,
+      isWatermarked: true,
+      storage: "gridfs",
+    };
+  }
+
+  const singleGrid = await uploadPdfBufferToGridFS(originalBuffer, `${baseSlug}.pdf`);
+  return {
+    pdfUrl: singleGrid.url,
+    cloudinaryPublicId: singleGrid.publicId,
+    originalPdfUrl: singleGrid.url,
+    originalCloudinaryPublicId: singleGrid.publicId,
+    fileSize: singleGrid.bytes,
+    isWatermarked: false,
+    storage: "gridfs",
+  };
+}
 
 export async function POST(request: NextRequest) {
   const { error } = await requireAdminApi();
   if (error) return error;
 
-  if (!isCloudinaryConfigured()) {
+  if (!isCloudinaryConfigured() && !isMongoConfigured()) {
     return NextResponse.json(
       {
         error:
-          "Cloudinary credentials are missing. Configure CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY, and CLOUDINARY_API_SECRET.",
+          "Storage is not configured. Configure MongoDB or Cloudinary environment variables.",
       },
       { status: 503 }
     );
@@ -59,11 +145,11 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    if (file.size > SERVER_UPLOAD_LIMIT_BYTES) {
+    if (process.env.VERCEL && file.size > SERVER_UPLOAD_LIMIT_BYTES) {
       return NextResponse.json(
         {
           error:
-            "File exceeds 4 MB server upload limit; use direct Cloudinary upload.",
+            "File exceeds 4 MB Vercel serverless limit; use direct Cloudinary upload.",
         },
         { status: 413 }
       );
@@ -80,53 +166,24 @@ export async function POST(request: NextRequest) {
     }
 
     const baseSlug = sanitizeFilename(file.name);
+    const publicBytes = shouldWatermark
+      ? await applyNoteVedWatermark(originalBytes, WATERMARK_TEXT)
+      : originalBytes;
 
-    if (shouldWatermark) {
-      const watermarkedBytes = await applyNoteVedWatermark(
-        originalBytes,
-        WATERMARK_TEXT
-      );
-      const [watermarkedUpload, originalUpload] = await Promise.all([
-        uploadPdfBufferToCloudinary(
-          Buffer.from(watermarkedBytes),
-          folder,
-          `${baseSlug}_watermarked`
-        ),
-        uploadPdfBufferToCloudinary(
-          Buffer.from(originalBytes),
-          `${folder}/originals`,
-          `${baseSlug}_original`
-        ),
-      ]);
-
-      return NextResponse.json({
-        pdfUrl: watermarkedUpload.url,
-        cloudinaryPublicId: watermarkedUpload.publicId,
-        originalPdfUrl: originalUpload.url,
-        originalCloudinaryPublicId: originalUpload.publicId,
-        fileSize: watermarkedUpload.bytes,
-        isWatermarked: true,
-      });
-    }
-
-    const originalOnly = await uploadPdfBufferToCloudinary(
-      Buffer.from(originalBytes),
+    const stored = await storePdfPair({
+      publicBuffer: Buffer.from(publicBytes),
+      originalBuffer: Buffer.from(originalBytes),
+      baseSlug,
       folder,
-      baseSlug
-    );
-
-    return NextResponse.json({
-      pdfUrl: originalOnly.url,
-      cloudinaryPublicId: originalOnly.publicId,
-      originalPdfUrl: originalOnly.url,
-      originalCloudinaryPublicId: originalOnly.publicId,
-      fileSize: originalOnly.bytes,
-      isWatermarked: false,
+      shouldWatermark,
     });
+
+    return NextResponse.json(stored);
   } catch (err) {
     console.error("POST /api/admin/upload error:", err);
+    const errObj = err as { message?: string };
     return NextResponse.json(
-      { error: "Failed to process and upload PDF." },
+      { error: errObj?.message || "Failed to process and upload PDF." },
       { status: 500 }
     );
   }

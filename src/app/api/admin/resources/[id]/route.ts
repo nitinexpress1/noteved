@@ -3,9 +3,19 @@ import mongoose from "mongoose";
 import { requireAdminApi } from "@/lib/api-helpers";
 import { deletePdfFromCloudinary } from "@/lib/cloudinary";
 import { connectDB } from "@/lib/db";
+import { deletePdfFromGridFS } from "@/lib/gridfs";
 import { resourceUpdateSchema } from "@/lib/validation";
 import { Resource } from "@/models/Resource";
 import { WebsiteSetting } from "@/models/WebsiteSetting";
+
+async function deleteStoredAsset(publicId?: string) {
+  if (!publicId) return;
+  if (publicId.startsWith("gridfs:") || publicId.startsWith("gridfs://")) {
+    await deletePdfFromGridFS(publicId);
+  } else {
+    await deletePdfFromCloudinary(publicId);
+  }
+}
 
 export async function PATCH(
   request: NextRequest,
@@ -37,27 +47,27 @@ export async function PATCH(
 
     const data = parsed.data;
 
-    // Clean up replaced Cloudinary assets if PDFs were swapped
+    // Clean up replaced storage assets if PDFs were swapped
     if (
       data.cloudinaryPublicId &&
       existing.cloudinaryPublicId &&
       data.cloudinaryPublicId !== existing.cloudinaryPublicId
     ) {
-      await deletePdfFromCloudinary(existing.cloudinaryPublicId);
+      await deleteStoredAsset(existing.cloudinaryPublicId);
     }
     if (
       data.originalCloudinaryPublicId &&
       existing.originalCloudinaryPublicId &&
       data.originalCloudinaryPublicId !== existing.originalCloudinaryPublicId
     ) {
-      await deletePdfFromCloudinary(existing.originalCloudinaryPublicId);
+      await deleteStoredAsset(existing.originalCloudinaryPublicId);
     }
     if (
       data.solutionCloudinaryPublicId &&
       existing.solutionCloudinaryPublicId &&
       data.solutionCloudinaryPublicId !== existing.solutionCloudinaryPublicId
     ) {
-      await deletePdfFromCloudinary(existing.solutionCloudinaryPublicId);
+      await deleteStoredAsset(existing.solutionCloudinaryPublicId);
     }
 
     const updated = await Resource.findByIdAndUpdate(
@@ -107,10 +117,10 @@ export async function DELETE(
     }
 
     await Promise.all([
-      deletePdfFromCloudinary(existing.cloudinaryPublicId),
-      deletePdfFromCloudinary(existing.originalCloudinaryPublicId),
-      deletePdfFromCloudinary(existing.solutionCloudinaryPublicId),
-      deletePdfFromCloudinary(existing.solutionOriginalCloudinaryPublicId),
+      deleteStoredAsset(existing.cloudinaryPublicId),
+      deleteStoredAsset(existing.originalCloudinaryPublicId),
+      deleteStoredAsset(existing.solutionCloudinaryPublicId),
+      deleteStoredAsset(existing.solutionOriginalCloudinaryPublicId),
     ]);
 
     await Resource.deleteOne({ _id: id });

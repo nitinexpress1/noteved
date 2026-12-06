@@ -84,5 +84,5 @@ export async function applyNoteVedWatermark(
   }
 
   pdfDoc.setProducer("NoteVed — Created by Nitin Pal");
-  return pdfDoc.save();
+  return pdfDoc.save({ useObjectStreams: false });
 }

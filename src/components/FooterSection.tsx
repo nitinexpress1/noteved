@@ -1,7 +1,8 @@
 "use client";
 
 import * as React from "react";
-import { BookOpenCheck, Flag, Mail, Scale, ShieldAlert } from "lucide-react";
+import Link from "next/link";
+import { BookOpenCheck, Flag, Lock, Mail, Scale, ShieldAlert } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -138,9 +139,18 @@ export function FooterSection({
             <ShieldAlert className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-400" />
             <span>{disclaimerText}</span>
           </p>
-          <p className="shrink-0 text-slate-300">
-            Copyright © {currentYear} {SITE_NAME}.
-          </p>
+          <div className="flex shrink-0 items-center gap-4 text-slate-300">
+            <span>
+              Copyright © {currentYear} {SITE_NAME}.
+            </span>
+            <Link
+              href="/admin"
+              className="inline-flex items-center gap-1 text-slate-400 transition-colors hover:text-white"
+            >
+              <Lock className="h-3 w-3" />
+              Admin
+            </Link>
+          </div>
         </div>
       </div>
 

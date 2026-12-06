@@ -1,26 +1,62 @@
 import { v2 as cloudinary } from "cloudinary";
 
+interface CloudinaryCreds {
+  cloudName: string;
+  apiKey: string;
+  apiSecret: string;
+}
+
+function getCloudinaryCredentials(): CloudinaryCreds | null {
+  const cloudName = process.env.CLOUDINARY_CLOUD_NAME?.trim();
+  const apiKey = process.env.CLOUDINARY_API_KEY?.trim();
+  const apiSecret = process.env.CLOUDINARY_API_SECRET?.trim();
+
+  if (cloudName && apiKey && apiSecret) {
+    return { cloudName, apiKey, apiSecret };
+  }
+
+  const rawUrl = process.env.CLOUDINARY_URL?.trim();
+  if (rawUrl && rawUrl.startsWith("cloudinary://")) {
+    try {
+      const parsed = new URL(rawUrl);
+      const urlKey = decodeURIComponent(parsed.username || "");
+      const urlSecret = decodeURIComponent(parsed.password || "");
+      const urlCloud = parsed.hostname || "";
+      if (
+        urlKey &&
+        urlSecret &&
+        urlCloud &&
+        !urlKey.includes("<") &&
+        !urlSecret.includes("<")
+      ) {
+        return { cloudName: urlCloud, apiKey: urlKey, apiSecret: urlSecret };
+      }
+    } catch {
+      return null;
+    }
+  }
+
+  return null;
+}
+
 export function isCloudinaryConfigured(): boolean {
-  return Boolean(
-    process.env.CLOUDINARY_CLOUD_NAME?.trim() &&
-      process.env.CLOUDINARY_API_KEY?.trim() &&
-      process.env.CLOUDINARY_API_SECRET?.trim()
-  );
+  return Boolean(getCloudinaryCredentials());
 }
 
 function getConfiguredCloudinary() {
-  if (!isCloudinaryConfigured()) {
+  const creds = getCloudinaryCredentials();
+  if (!creds) {
     throw new Error(
-      "Cloudinary is not configured. Please set CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY, and CLOUDINARY_API_SECRET."
+      "Cloudinary is not configured. Please set CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY, and CLOUDINARY_API_SECRET (or a valid CLOUDINARY_URL)."
     );
   }
   cloudinary.config({
-    cloud_name: process.env.CLOUDINARY_CLOUD_NAME?.trim(),
-    api_key: process.env.CLOUDINARY_API_KEY?.trim(),
-    api_secret: process.env.CLOUDINARY_API_SECRET?.trim(),
+    cloud_name: creds.cloudName,
+    api_key: creds.apiKey,
+    api_secret: creds.apiSecret,
     secure: true,
   });
-  return cloudinary;
+  return { client: cloudinary, creds };
 }
 
 export interface CloudinaryUploadResult {
@@ -34,7 +70,7 @@ export async function uploadPdfBufferToCloudinary(
   folder: string,
   filenameSlug: string
 ): Promise<CloudinaryUploadResult> {
-  const client = getConfiguredCloudinary();
+  const { client } = getConfiguredCloudinary();
   const uniqueSuffix = `${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
   const publicId = `${filenameSlug}_${uniqueSuffix}.pdf`;
 
@@ -66,7 +102,7 @@ export async function uploadPdfBufferToCloudinary(
 export async function deletePdfFromCloudinary(publicId?: string): Promise<void> {
   if (!publicId || !isCloudinaryConfigured()) return;
   try {
-    const client = getConfiguredCloudinary();
+    const { client } = getConfiguredCloudinary();
     await client.uploader.destroy(publicId, { resource_type: "raw" });
   } catch (error) {
     console.error("Failed to delete Cloudinary asset:", publicId, error);
@@ -74,24 +110,21 @@ export async function deletePdfFromCloudinary(publicId?: string): Promise<void> 
 }
 
 export function createCloudinaryUploadSignature(folder: string, publicId: string) {
-  const client = getConfiguredCloudinary();
+  const { client, creds } = getConfiguredCloudinary();
   const timestamp = Math.round(Date.now() / 1000);
   const paramsToSign = {
     folder,
     public_id: publicId,
     timestamp,
   };
-  const signature = client.utils.api_sign_request(
-    paramsToSign,
-    process.env.CLOUDINARY_API_SECRET!.trim()
-  );
+  const signature = client.utils.api_sign_request(paramsToSign, creds.apiSecret);
 
   return {
     signature,
     timestamp,
     folder,
     publicId,
-    cloudName: process.env.CLOUDINARY_CLOUD_NAME!.trim(),
-    apiKey: process.env.CLOUDINARY_API_KEY!.trim(),
+    cloudName: creds.cloudName,
+    apiKey: creds.apiKey,
   };
 }
