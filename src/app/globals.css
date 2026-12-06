@@ -1,0 +1,59 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+@layer base {
+  :root {
+    --background: #f8fafc;
+    --foreground: #0b192c;
+    --card: #ffffff;
+    --card-foreground: #0b192c;
+    --muted: #eef2f7;
+    --muted-foreground: #475569;
+    --border: #e2e8f0;
+    --primary: #0f294a;
+    --primary-foreground: #ffffff;
+    --accent: #1d4ed8;
+    --accent-foreground: #ffffff;
+  }
+
+  .dark {
+    --background: #06101e;
+    --foreground: #f1f5f9;
+    --card: #0c1b30;
+    --card-foreground: #f1f5f9;
+    --muted: #132847;
+    --muted-foreground: #94a3b8;
+    --border: #1e375b;
+    --primary: #3b82f6;
+    --primary-foreground: #ffffff;
+    --accent: #60a5fa;
+    --accent-foreground: #06101e;
+  }
+
+  html {
+    scroll-behavior: smooth;
+  }
+
+  body {
+    background-color: var(--background);
+    color: var(--foreground);
+    font-family: var(--font-sans), system-ui, -apple-system, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+}
+
+@keyframes fadeSlideUp {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-fade-up {
+  animation: fadeSlideUp 0.35s ease-out both;
+}
